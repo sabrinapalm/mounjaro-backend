@@ -23,13 +23,11 @@ const optionalTrimmedString = (maxLength: number) =>
 const createCheckInSchema = z.object({
   id: z.string().min(1).optional(),
   dateTime: z.string().datetime(),
-
   appetiteLevel: checkInLevelSchema.optional(),
   hungerLevel: checkInLevelSchema.optional(),
   energyLevel: checkInLevelSchema.optional(),
   nauseaLevel: checkInLevelSchema.optional(),
   moodLevel: checkInLevelSchema.optional(),
-
   sideEffects: z.array(sideEffectSchema).max(20).optional(),
   notes: optionalTrimmedString(250),
 });

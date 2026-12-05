@@ -3,58 +3,145 @@
 const REGION = "eu-north-1";
 const LAMBDA_RUNTIME = "nodejs22.x" as const;
 
+const LIMITS = {
+  api: {
+    rate: 2,
+    burst: 10,
+  },
+  lambda: {
+    timeout: "10 seconds",
+    logRetention: "1 week",
+  },
+  dynamodb: {
+    maxReadRequestUnits: 50,
+    maxWriteRequestUnits: 10,
+  },
+} as const;
+
+const ROUTES = [
+  ["POST /shots", "createShot"],
+  ["GET /shots", "listShots"],
+  ["DELETE /shots/{id}", "deleteShot"],
+
+  ["POST /weights", "createWeight"],
+  ["GET /weights", "listWeights"],
+  ["DELETE /weights/{id}", "deleteWeight"],
+
+  ["GET /profile", "getProfile"],
+  ["PUT /profile", "updateProfile"],
+  ["PATCH /profile/goal-weight", "updateGoalWeight"],
+
+  ["POST /check-ins", "createCheckIn"],
+  ["GET /check-ins", "listCheckIns"],
+  ["DELETE /check-ins/{id}", "deleteCheckIn"],
+] as const;
+
 export default $config({
-  app(input) {
+  app() {
     return {
       name: "mounjaro-api",
-      removal: input?.stage === "production" ? "retain" : "remove",
+      removal: "retain",
+      protect: true,
       home: "aws",
-      region: REGION,
+      providers: {
+        aws: {
+          region: REGION,
+        },
+      },
     };
   },
 
   async run() {
+    // Authentication
     const userPool = new sst.aws.CognitoUserPool("UserPool", {
       usernames: ["email"],
+
+      transform: {
+        userPool: (args) => {
+          args.adminCreateUserConfig = {
+            allowAdminCreateUserOnly: true,
+          };
+        },
+      },
     });
 
     const userPoolClient = userPool.addClient("UserPoolClient");
 
+    // Database
     const healthTable = new sst.aws.Dynamo("HealthTable", {
       fields: {
         userId: "string",
         recordKey: "string",
       },
+
       primaryIndex: {
         hashKey: "userId",
         rangeKey: "recordKey",
       },
-    });
 
-    const api = new sst.aws.ApiGatewayV2("Api", {
-      cors: {
-        allowOrigins: ["http://localhost:5173", "https://mounjaro-tracksy.vercel.app"],
-        allowMethods: ["GET", "POST", "DELETE", "OPTIONS", "PUT", "PATCH"],
-        allowHeaders: ["content-type", "authorization"],
+      transform: {
+        table: (args) => {
+          args.deletionProtectionEnabled = true;
+
+          args.onDemandThroughput = {
+            maxReadRequestUnits: LIMITS.dynamodb.maxReadRequestUnits,
+            maxWriteRequestUnits: LIMITS.dynamodb.maxWriteRequestUnits,
+          };
+        },
       },
     });
 
+    // HTTP API
+    const api = new sst.aws.ApiGatewayV2("Api", {
+      cors: {
+        allowOrigins: ["http://localhost:5173", "https://mounjaro-tracksy.vercel.app"],
+
+        allowMethods: ["GET", "POST", "DELETE", "OPTIONS", "PUT", "PATCH"],
+
+        allowHeaders: ["content-type", "authorization"],
+      },
+
+      accessLog: {
+        retention: LIMITS.lambda.logRetention,
+      },
+
+      transform: {
+        stage: (args) => {
+          args.defaultRouteSettings = {
+            throttlingRateLimit: LIMITS.api.rate,
+            throttlingBurstLimit: LIMITS.api.burst,
+          };
+        },
+      },
+    });
+
+    // JWT authorization
     const authorizer = api.addAuthorizer({
       name: "CognitoAuthorizer",
+
       jwt: {
         issuer: $interpolate`https://cognito-idp.${REGION}.amazonaws.com/${userPool.id}`,
         audiences: [userPoolClient.id],
       },
     });
 
+    // Shared Lambda configuration
     const functionDefaults = {
       runtime: LAMBDA_RUNTIME,
+      timeout: LIMITS.lambda.timeout,
+
+      logging: {
+        retention: LIMITS.lambda.logRetention,
+      },
+
       link: [healthTable],
+
       environment: {
         HEALTH_TABLE_NAME: healthTable.name,
       },
     };
 
+    // Shared authorization configuration
     const authOptions = {
       auth: {
         jwt: {
@@ -63,113 +150,17 @@ export default $config({
       },
     };
 
-    api.route(
-      "POST /shots",
-      {
-        ...functionDefaults,
-        handler: "src/functions/createShot.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "GET /shots",
-      {
-        ...functionDefaults,
-        handler: "src/functions/listShots.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "POST /weights",
-      {
-        ...functionDefaults,
-        handler: "src/functions/createWeight.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "GET /weights",
-      {
-        ...functionDefaults,
-        handler: "src/functions/listWeights.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "DELETE /shots/{id}",
-      {
-        ...functionDefaults,
-        handler: "src/functions/deleteShot.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "DELETE /weights/{id}",
-      {
-        ...functionDefaults,
-        handler: "src/functions/deleteWeight.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "GET /profile",
-      {
-        ...functionDefaults,
-        handler: "src/functions/getProfile.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "PUT /profile",
-      {
-        ...functionDefaults,
-        handler: "src/functions/updateProfile.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "PATCH /profile/goal-weight",
-      {
-        ...functionDefaults,
-        handler: "src/functions/updateGoalWeight.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "POST /check-ins",
-      {
-        ...functionDefaults,
-        handler: "src/functions/createCheckIn.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "GET /check-ins",
-      {
-        ...functionDefaults,
-        handler: "src/functions/listCheckIns.handler",
-      },
-      authOptions,
-    );
-
-    api.route(
-      "DELETE /check-ins/{id}",
-      {
-        ...functionDefaults,
-        handler: "src/functions/deleteCheckIn.handler",
-      },
-      authOptions,
-    );
+    // Register authenticated routes
+    for (const [route, handler] of ROUTES) {
+      api.route(
+        route,
+        {
+          ...functionDefaults,
+          handler: `src/functions/${handler}.handler`,
+        },
+        authOptions,
+      );
+    }
 
     return {
       apiUrl: api.url,
