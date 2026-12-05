@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": ".test-build",
+    "rootDir": "."
+  },
+  "include": ["src/**/*.ts", "sst.config.ts", "sst-env.d.ts"],
+  "exclude": ["node_modules", ".test-build"]
+}

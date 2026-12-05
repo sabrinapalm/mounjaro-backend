@@ -1,11 +1,12 @@
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc";
+import utc from "dayjs/plugin/utc.js";
 import { z } from "zod";
 import { dynamoDb } from "../shared/dynamoDb.js";
+import { hasArrayOverLimit, parseJsonRequestBody } from "../shared/requestBody.js";
 import { errorResponse, jsonResponse } from "../shared/response.js";
-import { sideEffectSchema } from "../shared/schema.js";
+import { MAX_SIDE_EFFECTS, sideEffectSchema } from "../shared/schema.js";
 
 dayjs.extend(utc);
 
@@ -33,20 +34,8 @@ const createShotSchema = z.object({
   dosage: z.coerce.number().positive(),
   injectionSite: injectionSiteSchema.optional(),
   notes: optionalTrimmedString(250),
-  sideEffects: z.array(sideEffectSchema).max(20).optional(),
+  sideEffects: z.array(sideEffectSchema).max(MAX_SIDE_EFFECTS).optional(),
 });
-
-const parseBody = (body: string | undefined) => {
-  if (!body) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(body) as unknown;
-  } catch {
-    return null;
-  }
-};
 
 const parseShotDateTime = (dateTime: string) => {
   const parsedDateTime = dayjs.utc(dateTime);
@@ -59,7 +48,18 @@ const parseShotDateTime = (dateTime: string) => {
 };
 
 export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
-  const parsedBody = parseBody(event.body);
+  const requestBody = parseJsonRequestBody(event.body, event.isBase64Encoded);
+
+  if (requestBody.kind === "too_large") {
+    return errorResponse(413, "Request body too large");
+  }
+
+  const parsedBody = requestBody.kind === "parsed" ? requestBody.value : null;
+
+  if (hasArrayOverLimit(parsedBody, "sideEffects", MAX_SIDE_EFFECTS)) {
+    return errorResponse(400, "Invalid shot data");
+  }
+
   const validationResult = createShotSchema.safeParse(parsedBody);
 
   if (!validationResult.success) {

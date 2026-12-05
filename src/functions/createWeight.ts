@@ -1,10 +1,11 @@
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc";
+import utc from "dayjs/plugin/utc.js";
 import { z } from "zod";
 
 import { dynamoDb } from "../shared/dynamoDb.js";
+import { parseJsonRequestBody } from "../shared/requestBody.js";
 import { errorResponse, jsonResponse } from "../shared/response.js";
 
 dayjs.extend(utc);
@@ -14,18 +15,6 @@ const createWeightSchema = z.object({
   dateTime: z.string().datetime(),
   weight: z.coerce.number().positive(),
 });
-
-const parseBody = (body: string | undefined) => {
-  if (!body) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(body) as unknown;
-  } catch {
-    return null;
-  }
-};
 
 const parseWeightDateTime = (dateTime: string) => {
   const parsedDateTime = dayjs.utc(dateTime);
@@ -38,7 +27,13 @@ const parseWeightDateTime = (dateTime: string) => {
 };
 
 export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
-  const parsedBody = parseBody(event.body);
+  const requestBody = parseJsonRequestBody(event.body, event.isBase64Encoded);
+
+  if (requestBody.kind === "too_large") {
+    return errorResponse(413, "Request body too large");
+  }
+
+  const parsedBody = requestBody.kind === "parsed" ? requestBody.value : null;
   const validationResult = createWeightSchema.safeParse(parsedBody);
 
   if (!validationResult.success) {

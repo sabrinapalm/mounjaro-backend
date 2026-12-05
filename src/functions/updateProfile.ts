@@ -3,6 +3,7 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
 import { z } from "zod";
 
 import { dynamoDb } from "../shared/dynamoDb.js";
+import { parseJsonRequestBody } from "../shared/requestBody.js";
 import { errorResponse, jsonResponse } from "../shared/response.js";
 
 const updateProfileSchema = z.object({
@@ -14,18 +15,6 @@ const updateProfileSchema = z.object({
 });
 
 type UnitSystem = "metric" | "imperial";
-
-const parseBody = (body: string | undefined) => {
-  if (!body) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(body) as unknown;
-  } catch {
-    return null;
-  }
-};
 
 type ProfileRecord = {
   userId: string;
@@ -43,7 +32,13 @@ type ProfileRecord = {
 export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
   const userId = event.requestContext.authorizer.jwt.claims.sub;
 
-  const parsedBody = parseBody(event.body);
+  const requestBody = parseJsonRequestBody(event.body, event.isBase64Encoded);
+
+  if (requestBody.kind === "too_large") {
+    return errorResponse(413, "Request body too large");
+  }
+
+  const parsedBody = requestBody.kind === "parsed" ? requestBody.value : null;
   const validationResult = updateProfileSchema.safeParse(parsedBody);
 
   if (!validationResult.success) {

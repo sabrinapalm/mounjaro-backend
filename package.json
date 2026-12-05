@@ -6,6 +6,7 @@
     "dev": "sst dev",
     "deploy": "sst deploy",
     "remove": "sst remove",
+    "test": "tsc -p tsconfig.test.json && node --test tests/*.test.mjs",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome check .",
