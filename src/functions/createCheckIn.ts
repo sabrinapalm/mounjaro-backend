@@ -1,25 +1,18 @@
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc.js";
 import { z } from "zod";
 
+import { parseUtcDateTime } from "../shared/dateTime.js";
 import { dynamoDb } from "../shared/dynamoDb.js";
 import { hasArrayOverLimit, parseJsonRequestBody } from "../shared/requestBody.js";
 import { errorResponse, jsonResponse } from "../shared/response.js";
-import { MAX_SIDE_EFFECTS, sideEffectSchema } from "../shared/schema.js";
-
-dayjs.extend(utc);
-
-const checkInLevelSchema = z.coerce.number().int().min(1).max(5);
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .transform((value) => (value.length > 0 ? value : undefined))
-    .optional();
+import {
+  checkInLevelSchema,
+  MAX_SIDE_EFFECTS,
+  optionalTrimmedString,
+  sideEffectSchema,
+} from "../shared/schema.js";
 
 const createCheckInSchema = z.object({
   id: z.string().min(1).optional(),
@@ -32,16 +25,6 @@ const createCheckInSchema = z.object({
   sideEffects: z.array(sideEffectSchema).max(MAX_SIDE_EFFECTS).optional(),
   notes: optionalTrimmedString(250),
 });
-
-const parseCheckInDateTime = (dateTime: string) => {
-  const parsedDateTime = dayjs.utc(dateTime);
-
-  if (!parsedDateTime.isValid()) {
-    return null;
-  }
-
-  return parsedDateTime;
-};
 
 export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
   const requestBody = parseJsonRequestBody(event.body, event.isBase64Encoded);
@@ -63,7 +46,7 @@ export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) =>
   }
 
   const body = validationResult.data;
-  const checkInDateTime = parseCheckInDateTime(body.dateTime);
+  const checkInDateTime = parseUtcDateTime(body.dateTime);
 
   if (!checkInDateTime) {
     return errorResponse(400, "Invalid check-in date time");

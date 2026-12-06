@@ -1,32 +1,17 @@
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc.js";
 import { z } from "zod";
+import { parseUtcDateTime } from "../shared/dateTime.js";
 import { dynamoDb } from "../shared/dynamoDb.js";
 import { hasArrayOverLimit, parseJsonRequestBody } from "../shared/requestBody.js";
 import { errorResponse, jsonResponse } from "../shared/response.js";
-import { MAX_SIDE_EFFECTS, sideEffectSchema } from "../shared/schema.js";
-
-dayjs.extend(utc);
-
-const injectionSiteSchema = z.enum([
-  "abdomen_left",
-  "abdomen_right",
-  "left_thigh",
-  "right_thigh",
-  "left_upper_arm",
-  "right_upper_arm",
-  "other",
-]);
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .transform((value) => (value.length > 0 ? value : undefined))
-    .optional();
+import {
+  injectionSiteSchema,
+  MAX_SIDE_EFFECTS,
+  optionalTrimmedString,
+  sideEffectSchema,
+} from "../shared/schema.js";
 
 const createShotSchema = z.object({
   id: z.string().min(1).optional(),
@@ -36,16 +21,6 @@ const createShotSchema = z.object({
   notes: optionalTrimmedString(250),
   sideEffects: z.array(sideEffectSchema).max(MAX_SIDE_EFFECTS).optional(),
 });
-
-const parseShotDateTime = (dateTime: string) => {
-  const parsedDateTime = dayjs.utc(dateTime);
-
-  if (!parsedDateTime.isValid()) {
-    return null;
-  }
-
-  return parsedDateTime;
-};
 
 export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
   const requestBody = parseJsonRequestBody(event.body, event.isBase64Encoded);
@@ -67,7 +42,7 @@ export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) =>
   }
 
   const body = validationResult.data;
-  const shotDateTime = parseShotDateTime(body.dateTime);
+  const shotDateTime = parseUtcDateTime(body.dateTime);
 
   if (!shotDateTime) {
     return errorResponse(400, "Invalid shot date time");

@@ -1,30 +1,18 @@
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc.js";
 import { z } from "zod";
 
+import { parseUtcDateTime } from "../shared/dateTime.js";
 import { dynamoDb } from "../shared/dynamoDb.js";
 import { parseJsonRequestBody } from "../shared/requestBody.js";
 import { errorResponse, jsonResponse } from "../shared/response.js";
-
-dayjs.extend(utc);
 
 const createWeightSchema = z.object({
   id: z.string().min(1).optional(),
   dateTime: z.string().datetime(),
   weight: z.coerce.number().positive(),
 });
-
-const parseWeightDateTime = (dateTime: string) => {
-  const parsedDateTime = dayjs.utc(dateTime);
-
-  if (!parsedDateTime.isValid()) {
-    return null;
-  }
-
-  return parsedDateTime;
-};
 
 export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
   const requestBody = parseJsonRequestBody(event.body, event.isBase64Encoded);
@@ -41,7 +29,7 @@ export const handler = async (event: APIGatewayProxyEventV2WithJWTAuthorizer) =>
   }
 
   const body = validationResult.data;
-  const weightDateTime = parseWeightDateTime(body.dateTime);
+  const weightDateTime = parseUtcDateTime(body.dateTime);
 
   if (!weightDateTime) {
     return errorResponse(400, "Invalid weight date time");
